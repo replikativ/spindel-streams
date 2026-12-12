@@ -1,0 +1,13 @@
+{:paths ["src"]
+ :deps {org.clojure/clojure {:mvn/version "1.12.7"}
+        org.replikativ/spindel {:mvn/version "0.2.204"}
+        org.replikativ/persistent-sorted-set {:mvn/version "0.5.151"}
+        org.replikativ/konserve {:mvn/version "0.9.415"}
+        org.replikativ/konserve-sync {:mvn/version "0.1.43"}
+        org.replikativ/kabel {:mvn/version "0.3.146"}}
+ :aliases
+ {:test {:extra-paths ["test" "dev"] :main-opts ["-m" "org.replikativ.streams-test"]}
+  :demo {:extra-paths ["dev"] :main-opts ["-m" "demo"]}
+  :cljs {:extra-paths ["test" "dev"]
+         :extra-deps {org.clojure/clojurescript {:mvn/version "1.12.145"}
+                      thheller/shadow-cljs {:mvn/version "3.5.5"}}}}}
