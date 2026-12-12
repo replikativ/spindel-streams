@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+clojure -M:cljs -m shadow.cljs.devtools.cli compile node
+node target/test.js

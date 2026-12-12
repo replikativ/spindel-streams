@@ -141,21 +141,21 @@
   (let [published (when (instance? Partition source) (:published source))
         request (if (satisfies? Source source) (partial read-page source) source)]
     (sp/aseq [state [start nil]]
-      (let [[offset pending] state]
-        (when (not= offset end)
-          (loop [rows pending]
-            (if (seq rows)
-              [(first rows) [(inc offset) (next rows)]]
-              (let [query {:stream stream :offset offset :end end :limit limit}
-                    page (if (satisfies? PageReader source)
-                           (sp/await-op (page-op source query))
-                           (sp/offload #(request query)))]
-                (check-page query page)
-                (when (empty? page)
-                  (if published
-                    (sp/external (wait-for-append published offset))
-                    (sp/sleep 100)))
-                (recur page)))))))))
+             (let [[offset pending] state]
+               (when (not= offset end)
+                 (loop [rows pending]
+                   (if (seq rows)
+                     [(first rows) [(inc offset) (next rows)]]
+                     (let [query {:stream stream :offset offset :end end :limit limit}
+                           page (if (satisfies? PageReader source)
+                                  (sp/await-op (page-op source query))
+                                  (sp/offload #(request query)))]
+                       (check-page query page)
+                       (when (empty? page)
+                         (if published
+                           (sp/external (wait-for-append published offset))
+                           (sp/sleep 100)))
+                       (recur page)))))))))
 
 (defn position
   "An ordinary Spindel position over a frozen range (default). Pass
@@ -170,13 +170,13 @@
    together. The reducer may run again after interruption."
   [source head store projection rf init]
   (sp/task-with {:fork-local? true}
-    (let [owner {:stream (:stream head) :projection projection}
-          saved (sp/offload #(k/get store projection (assoc owner :offset 0 :value init) {:sync? true}))]
-      (when-not (= owner (select-keys saved [:stream :projection]))
-        (throw (ex-info "Checkpoint belongs to another stream or projection" owner)))
-      (loop [p (records source head (:offset saved) 32) state saved]
-        (if-let [[[offset x] tail] (sp/await p)]
-          (let [updated (assoc state :offset (inc offset) :value (rf (:value state) x))]
-            (sp/offload #(k/assoc store projection updated {:sync? true}))
-            (recur tail updated))
-          state)))))
+                (let [owner {:stream (:stream head) :projection projection}
+                      saved (sp/offload #(k/get store projection (assoc owner :offset 0 :value init) {:sync? true}))]
+                  (when-not (= owner (select-keys saved [:stream :projection]))
+                    (throw (ex-info "Checkpoint belongs to another stream or projection" owner)))
+                  (loop [p (records source head (:offset saved) 32) state saved]
+                    (if-let [[[offset x] tail] (sp/await p)]
+                      (let [updated (assoc state :offset (inc offset) :value (rf (:value state) x))]
+                        (sp/offload #(k/assoc store projection updated {:sync? true}))
+                        (recur tail updated))
+                      state)))))

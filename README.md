@@ -1,6 +1,6 @@
 # Spindel Streams
 
-[![Verify and release](https://github.com/replikativ/spindel-streams/actions/workflows/verify.yml/badge.svg)](https://github.com/replikativ/spindel-streams/actions/workflows/verify.yml)
+[![Verify and release](https://circleci.com/gh/replikativ/spindel-streams.svg?style=svg)](https://app.circleci.com/pipelines/github/replikativ/spindel-streams)
 
 Read an append-only log as a [Spindel](https://github.com/replikativ/spindel)
 sequence. Keep a snapshot to replay a fixed prefix or follow new appends
@@ -79,6 +79,7 @@ node target/test.js
 clojure -T:build jar
 ```
 
-GitHub Actions checks pull requests and main. A version tag such as
-`v0.1.0` runs the same checks and publishes the built JAR on GitHub Releases.
+CircleCI runs the checks on branches. Successful builds on
+`main` deploy `org.replikativ/spindel-streams` to Clojars, then publish
+the JAR on GitHub Releases. Version `0.1.N` uses the Git revision count for N.
 Licensed under [Apache 2.0](LICENSE).

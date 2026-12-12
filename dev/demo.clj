@@ -15,5 +15,5 @@
     (try
       (sp/with-world w
         (println dir (sp/value (log/project source head checkpoints :counts
-                                        (fn [counts event] (update counts (:author event) (fnil inc 0))) {}))))
+                                            (fn [counts event] (update counts (:author event) (fnil inc 0))) {}))))
       (finally (sp/release-world! w) (shutdown-agents)))))
