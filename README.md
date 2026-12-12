@@ -1,0 +1,84 @@
+# Spindel Streams
+
+[![Verify and release](https://github.com/replikativ/spindel-streams/actions/workflows/verify.yml/badge.svg)](https://github.com/replikativ/spindel-streams/actions/workflows/verify.yml)
+
+Read an append-only log as a [Spindel](https://github.com/replikativ/spindel)
+sequence. Keep a snapshot to replay a fixed prefix or follow new appends
+from a known offset. One writer owns one dedicated Konserve store.
+
+## 📦 Try it
+
+Clone this repository alongside your application and add
+`org.replikativ/spindel-streams {:local/root "../spindel-streams"}` to
+`:deps`, or pin a commit with `:git/url` and `:git/sha`. From this checkout
+start a JVM REPL with `clojure -M`.
+
+```clojure
+(require '[konserve.memory :as mem]
+         '[org.replikativ.spindel.core :as sp]
+         '[org.replikativ.spindel.streams :as log])
+
+(def store (mem/new-mem-store (atom {}) {:sync? true}))
+(def events (log/open! store))
+(def head (log/append-batch! events [:opened :edited]))
+(log/append! events :closed)
+
+(def w (sp/world))
+(sp/with-world w
+  [(sp/value (sp/into [] (log/position events head)))
+   (sp/value (sp/into [] (log/position events (log/snapshot events)
+                                         {:from (:end head)})))])
+;; => [[:opened :edited] [:closed]]
+(sp/release-world! w)
+```
+
+A snapshot contains the stream ID, an exclusive end offset and a root
+address once data exists. Later appends preserve that prefix. To resume
+after a restart, save the stream ID and **next offset**. A Spindel position
+belongs to its local sequence and world.
+
+## 🌊 Follow a log
+
+Use `(log/position events head {:follow? true :from (:end head)})` in
+a world to read future values. Use `(log/records events head 0 32)` for
+a finite sequence of `[offset value]` pairs. A head containing only
+`:stream` follows the log. Pages are pulled on demand, with 32 records
+by default and a maximum of 256. Local writers notify waiting readers.
+Other sources use a 100 ms Spindel timer when caught up.
+
+Page size limits read-ahead. A slow consumer never stalls a durable writer.
+Use an in-memory Spindel stream with `:backpressure :subscribers` when
+all registered consumers must keep pace. A fork inherits local read
+progress. A live source still sees external appends in both worlds.
+
+## 💾 Restart a projection
+
+Run `clojure -M:demo target/room` twice. The file-backed example appends
+three events per run and resumes per-author counts from a separate store.
+`log/project` returns a fork-local task that saves the reducer state and
+next offset together. Use one owner per checkpoint and a pure reducer.
+A failed step can run again. External effects need their own idempotency.
+
+The current implementation requires synchronous Konserve stores, including
+JVM file stores and in-memory CLJS replicas. Run storage calls outside the
+world gate or via `sp/offload`. Node blobs are content-addressed using a
+diff-buffered persistent sorted set. The head is written last. Keep a
+single writer across processes and handles. There is no writer election,
+compaction or automatic deletion of old nodes.
+
+For remote reads and full-store replication see
+[Spindel Distributed](https://github.com/replikativ/spindel-distributed).
+
+## Checks and releases
+
+```sh
+clojure -M:test
+npm ci
+clojure -M:cljs -m shadow.cljs.devtools.cli compile node
+node target/test.js
+clojure -T:build jar
+```
+
+GitHub Actions checks pull requests and main. A version tag such as
+`v0.1.0` runs the same checks and publishes the built JAR on GitHub Releases.
+Licensed under [Apache 2.0](LICENSE).

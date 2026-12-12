@@ -14,6 +14,10 @@
   (snapshot [source] "Immutable stream identity and exclusive end offset.")
   (read-page [source query] "Read a contiguous page of [offset value] pairs."))
 
+(defprotocol PageReader
+  (page-op [reader query]
+    "Return a cancellable sp/await-op operation for a page request."))
+
 (def ^:private sync-opts {:sync? true})
 (def ^:private options
   {:branching-factor 32 :diff-buf-size 16
@@ -143,7 +147,9 @@
             (if (seq rows)
               [(first rows) [(inc offset) (next rows)]]
               (let [query {:stream stream :offset offset :end end :limit limit}
-                    page (sp/offload #(request query))]
+                    page (if (satisfies? PageReader source)
+                           (sp/await-op (page-op source query))
+                           (sp/offload #(request query)))]
                 (check-page query page)
                 (when (empty? page)
                   (if published
@@ -158,3 +164,19 @@
   ([source head] (position source head {}))
   ([source head {:keys [from limit follow?] :or {from 0 limit 32}}]
    (sp/map second (records source (if follow? (select-keys head [:stream]) head) from limit))))
+
+(defn project
+  "One owner per checkpoint. Save the next offset and pure accumulator
+   together. The reducer may run again after interruption."
+  [source head store projection rf init]
+  (sp/task-with {:fork-local? true}
+    (let [owner {:stream (:stream head) :projection projection}
+          saved (sp/offload #(k/get store projection (assoc owner :offset 0 :value init) {:sync? true}))]
+      (when-not (= owner (select-keys saved [:stream :projection]))
+        (throw (ex-info "Checkpoint belongs to another stream or projection" owner)))
+      (loop [p (records source head (:offset saved) 32) state saved]
+        (if-let [[[offset x] tail] (sp/await p)]
+          (let [updated (assoc state :offset (inc offset) :value (rf (:value state) x))]
+            (sp/offload #(k/assoc store projection updated {:sync? true}))
+            (recur tail updated))
+          state)))))

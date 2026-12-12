@@ -1,18 +1,10 @@
 (ns org.replikativ.streams-test
-  (:require [clojure.core.async :as a]
-            [clojure.java.io :as io]
-            [demo :as demo]
+  (:require [clojure.java.io :as io]
             [clojure.test :refer [deftest is run-tests]]
-            [kabel.middleware.transit :refer [transit]]
-            [kabel.peer :as peer]
-            [kabel.remote :as remote]
             [konserve.filestore :as fs]
             [konserve.memory :as mem]
-            [konserve-sync.transport.kabel-pubsub :as kp]
             [org.replikativ.spindel.core :as sp]
-            [org.replikativ.spindel.streams :as s]
-            [org.replikativ.spindel.streams.kabel :as net]
-            [superv.async :as sv]))
+            [org.replikativ.spindel.streams :as s]))
 
 (defn memory [] (mem/new-mem-store (atom {}) {:sync? true}))
 
@@ -38,76 +30,6 @@
             (is (= (vec (range 80)) (collect (s/position reopened frozen {:limit 17}))))
             (is (= (vec (range 27 1200)) (collect (s/position reopened (s/snapshot reopened) {:from 27 :limit 41})))))))
       (finally (doseq [f (reverse (file-seq dir))] (io/delete-file f))))))
-
-(defn- peers [f]
-  (let [sup (sv/dummy-supervisor)
-        wire (comp remote/middleware (kp/server-middleware))
-        client (peer/client-peer sup (random-uuid) wire)
-        server (peer/client-peer sup (random-uuid) wire)
-        up (a/chan 8)
-        down (a/chan 8)
-        op (symbol "test" (str (random-uuid)))
-        service (remote/serve server {:authorize #(= op (:fn-name %))})]
-    (try
-      (peer/drain (wire (transit [sup server [up down]])))
-      (peer/drain (wire (transit [sup client [down up]])))
-      (f server client op)
-      (finally
-        ((:stop! service))
-        (a/close! up)
-        (a/close! down)
-        (doseq [p [server client]]
-          (a/close! (get-in @p [:volatile :chans 0]))
-          (peer/unregister-peer! (:id @p)))
-        (doseq [ch (:aborts sup)] (a/close! ch))))))
-
-(defn- result [ch] (first (a/alts!! [ch (a/timeout 5000)])))
-
-(deftest replication
-  (peers
-   (fn [server client _]
-     (let [source (s/open! (memory))
-           snap (s/append-batch! source (range 100))
-           topic (random-uuid)
-           stop (net/publish! server topic source)
-           store (memory)
-           local (s/replica store)
-           seen (a/chan 10)
-           subscribe #(net/replicate! client topic store (fn [h] (a/put! seen h)))]
-       (try
-         (is (:ok (result (subscribe))))
-         (is (= snap (result seen)))
-         (with-world [w]
-           (is (= (vec (range 100)) (collect (s/position local))))
-           (let [next-head (s/append! source 100)]
-             (is (= next-head (result seen)))
-             (is (= (vec (range 101)) (collect (s/position local)))))
-           (is (thrown? Exception (s/append! local :refuse)))
-           (result (net/stop-replication! client topic))
-           (let [latest (s/append-batch! source (range 101 141))]
-             (is (:ok (result (subscribe))))
-             (is (= latest (result seen)))
-             (is (= (vec (range 141)) (collect (s/position local))))))
-         (finally (result (net/stop-replication! client topic)) (stop)))))))
-
-(deftest range-rpc
-  (peers
-   (fn [server client op]
-     (let [source (s/open! (memory))
-           snap (s/append-batch! source [nil false :a :b :c])
-           stop (net/register-reader! op source)
-           fetch (net/reader client (:id @server) op)
-           offsets (atom [])
-           request (fn [q] (swap! offsets conj (:offset q)) (fetch q))]
-       (try
-         (with-world [w]
-           (let [xs (s/position request snap {:limit 2})]
-             (is (empty? @offsets))
-             (is (= [nil] (collect (sp/take 1 xs))))
-             (is (= [0] @offsets))
-             (is (= [nil false :a :b :c] (collect xs)))
-             (is (= [0 2 4] @offsets))))
-         (finally (stop)))))))
 
 (deftest follow-and-fork
   (let [log (s/open! (memory))
@@ -162,7 +84,7 @@
         store (memory)
         calls (atom [])
         rf (fn [total x] (swap! calls conj x) (+ total x))
-        resume (fn [head] (sp/value (demo/project source head store :sum rf 0)))]
+        resume (fn [head] (sp/value (s/project source head store :sum rf 0)))]
     (with-world [w]
       (is (= 3 (:value (resume (s/append-batch! source [1 2]))))))
     (with-world [w]
@@ -171,6 +93,19 @@
         (is (= 3 (:offset (resume head))))
         (is (= [1 2 3] @calls))
         (is (thrown? Exception (resume (assoc head :stream (random-uuid)))))))))
+
+(deftest lazy-pages
+  (let [source (s/open! (memory))
+        head (s/append-batch! source [nil false :a :b :c])
+        offsets (atom [])
+        request (fn [q] (swap! offsets conj (:offset q)) (s/read-page source q))]
+    (with-world [w]
+      (let [xs (s/position request head {:limit 2})]
+        (is (empty? @offsets))
+        (is (= [nil] (collect (sp/take 1 xs))))
+        (is (= [0] @offsets))
+        (is (= [nil false :a :b :c] (collect xs)))
+        (is (= [0 2 4] @offsets))))))
 
 (deftest invalid-pages
   (with-world [w]

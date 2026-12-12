@@ -1,4 +1,2 @@
 {:deps {:aliases [:cljs]}
- :builds {:node {:target :node-script :main browser/main :output-to "target/test.js"}
-          :browser {:target :browser :output-dir "public/js" :asset-path "/js"
-                    :modules {:main {:init-fn browser/main}}}}}
+ :builds {:node {:target :node-script :main node-smoke/main :output-to "target/test.js"}}}
