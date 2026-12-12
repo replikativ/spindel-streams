@@ -22,6 +22,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('deps.edn') }}
+      - name: Use the Google-hosted Maven Central mirror on shared runners
+        run: |
+          mkdir -p ~/.m2
+          cat > ~/.m2/settings.xml <<'XML'
+          <settings><mirrors><mirror>
+            <id>central-mirror</id><mirrorOf>central</mirrorOf>
+            <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+          </mirror></mirrors></settings>
+          XML
       - run: clojure -M:test
       - run: npm ci --no-audit --no-fund
       - run: clojure -M:cljs -m shadow.cljs.devtools.cli compile node
