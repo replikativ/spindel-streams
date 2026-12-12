@@ -1,7 +1,7 @@
 (ns org.replikativ.streams-test
   (:require [clojure.java.io :as io]
             [clojure.test :refer [deftest is run-tests]]
-            [konserve.filestore :as fs]
+            [konserve.core :as k]
             [konserve.memory :as mem]
             [org.replikativ.spindel.core :as sp]
             [org.replikativ.spindel.streams :as s]))
@@ -19,16 +19,25 @@
 
 (deftest persistence
   (let [dir (.toFile (java.nio.file.Files/createTempDirectory "streams" (make-array java.nio.file.attribute.FileAttribute 0)))
-        open #(s/open! (fs/connect-fs-store (.getPath dir) :opts {:sync? true}))]
+        config {:backend :file :id (random-uuid) :path (.getPath (io/file dir "timeline"))}
+        opts {:sync? true}]
     (try
-      (let [source (open)
-            frozen (s/append-batch! source (range 80))]
-        (doseq [batch (partition-all 13 (range 80 1200))] (s/append-batch! source batch))
-        (let [reopened (open)]
-          (is (= (s/snapshot source) (s/snapshot reopened)))
-          (with-world [w]
-            (is (= (vec (range 80)) (collect (s/position reopened frozen {:limit 17}))))
-            (is (= (vec (range 27 1200)) (collect (s/position reopened (s/snapshot reopened) {:from 27 :limit 41})))))))
+      (let [store (k/create-store config opts)
+            [frozen head] (try
+                            (let [source (s/open! store)
+                                  frozen (s/append-batch! source (range 80))]
+                              (doseq [batch (partition-all 13 (range 80 1200))]
+                                (s/append-batch! source batch))
+                              [frozen (s/snapshot source)])
+                            (finally (k/release-store config store opts)))
+            connection (k/connect-store config opts)]
+        (try
+          (let [reopened (s/open! connection)]
+            (is (= head (s/snapshot reopened)))
+            (with-world [w]
+              (is (= (vec (range 80)) (collect (s/position reopened frozen {:limit 17}))))
+              (is (= (vec (range 27 1200)) (collect (s/position reopened head {:from 27 :limit 41}))))))
+          (finally (k/release-store config connection opts))))
       (finally (doseq [f (reverse (file-seq dir))] (io/delete-file f))))))
 
 (deftest follow-and-fork

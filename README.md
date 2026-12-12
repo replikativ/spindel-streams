@@ -22,11 +22,17 @@ Save the following as `visits.clj`. Each run opens the same Konserve file
 store, takes a snapshot of earlier visits and appends one more.
 
 ```clojure
-(require '[konserve.filestore :as fs]
+(require '[konserve.core :as k]
          '[org.replikativ.spindel.core :as sp]
          '[org.replikativ.spindel.streams :as log])
 
-(def store (fs/connect-fs-store "visit-log" :opts {:sync? true}))
+(def config {:backend :file
+             :path "visit-log"
+             :id #uuid "c429bf10-44f4-4de7-94fd-d812d6da1d97"})
+(def opts {:sync? true})
+(def store (if (k/store-exists? config opts)
+             (k/connect-store config opts)
+             (k/create-store config opts)))
 (def events (log/open! store))
 (def before (log/snapshot events))
 (def head (log/append! events {:visit (inc (:end before))}))
@@ -40,8 +46,13 @@ store, takes a snapshot of earlier visits and appends one more.
             :added   (sp/value (sp/into [] added))})))
   (finally
     (sp/release-world! w)
+    (k/release-store config store opts)
     (shutdown-agents)))
 ```
+
+Konserve selects the backend from `:backend`. Give each store its own UUID
+and reuse it on every connection. Spindel Streams takes the open store,
+so the same log code works with other synchronous backends.
 
 Run it twice from that directory. Each command starts a fresh JVM.
 
