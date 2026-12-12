@@ -8,31 +8,53 @@ Read an append-only log as a [Spindel](https://github.com/replikativ/spindel)
 sequence. Keep a snapshot to replay a fixed prefix or follow new appends
 from a known offset. One writer owns one dedicated Konserve store.
 
-## 📦 Try it
+## 📦 Try a durable log
 
-Add [Spindel Streams from Clojars](https://clojars.org/org.replikativ/spindel-streams)
-to `deps.edn`, or use `org.replikativ/spindel-streams {:local/root "../spindel-streams"}`
-for a sibling checkout. To try the example here, start a JVM REPL with
-`clojure -M` in this repository.
+Create a new directory and save this `deps.edn` inside it. The
+[Clojars badge](https://clojars.org/org.replikativ/spindel-streams) shows
+the latest release.
 
 ```clojure
-(require '[konserve.memory :as mem]
+{:deps {org.replikativ/spindel-streams {:mvn/version "0.1.4"}}}
+```
+
+Save the following as `visits.clj`. Each run opens the same Konserve file
+store, takes a snapshot of earlier visits and appends one more.
+
+```clojure
+(require '[konserve.filestore :as fs]
          '[org.replikativ.spindel.core :as sp]
          '[org.replikativ.spindel.streams :as log])
 
-(def store (mem/new-mem-store (atom {}) {:sync? true}))
+(def store (fs/connect-fs-store "visit-log" :opts {:sync? true}))
 (def events (log/open! store))
-(def head (log/append-batch! events [:opened :edited]))
-(log/append! events :closed)
+(def before (log/snapshot events))
+(def head (log/append! events {:visit (inc (:end before))}))
 
 (def w (sp/world))
-(sp/with-world w
-  [(sp/value (sp/into [] (log/position events head)))
-   (sp/value (sp/into [] (log/position events (log/snapshot events)
-                                         {:from (:end head)})))])
-;; => [[:opened :edited] [:closed]]
-(sp/release-world! w)
+(try
+  (sp/with-world w
+    (let [earlier (log/position events before)
+          added   (log/position events head {:from (:end before)})]
+      (prn {:earlier (sp/value (sp/into [] earlier))
+            :added   (sp/value (sp/into [] added))})))
+  (finally
+    (sp/release-world! w)
+    (shutdown-agents)))
 ```
+
+Run it twice from that directory. Each command starts a fresh JVM.
+
+```sh
+clojure -M visits.clj
+# {:earlier [], :added [{:visit 1}]}
+clojure -M visits.clj
+# {:earlier [{:visit 1}], :added [{:visit 2}]}
+```
+
+The first visit survives the restart in `visit-log/`. Even though both
+reads happen after the append, `before` still ends just before the new
+visit. Its `:end` is the first offset to read for the new suffix.
 
 A snapshot contains the stream ID, an exclusive end offset and a root
 address once data exists. Later appends preserve that prefix. To resume
@@ -55,7 +77,8 @@ progress. A live source still sees external appends in both worlds.
 
 ## 💾 Restart a projection
 
-Run `clojure -M:demo target/room` twice. The file-backed example appends
+From a checkout of this repository, run `clojure -M:demo target/room` twice.
+The file-backed example appends
 three events per run and resumes per-author counts from a separate store.
 `log/project` returns a fork-local task that saves the reducer state and
 next offset together. Use one owner per checkpoint and a pure reducer.
