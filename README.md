@@ -1,6 +1,8 @@
 # Spindel Streams
 
-[![Verify and release](https://circleci.com/gh/replikativ/spindel-streams.svg?style=svg)](https://app.circleci.com/pipelines/github/replikativ/spindel-streams)
+[![Clojars Project](https://img.shields.io/clojars/v/org.replikativ/spindel-streams.svg)](https://clojars.org/org.replikativ/spindel-streams)
+[![CircleCI](https://circleci.com/gh/replikativ/spindel-streams.svg?style=shield)](https://circleci.com/gh/replikativ/spindel-streams)
+[![Slack](https://img.shields.io/badge/slack-join_chat-brightgreen.svg)](https://clojurians.slack.com/archives/CB7GJAN0L)
 
 Read an append-only log as a [Spindel](https://github.com/replikativ/spindel)
 sequence. Keep a snapshot to replay a fixed prefix or follow new appends
@@ -8,10 +10,10 @@ from a known offset. One writer owns one dedicated Konserve store.
 
 ## 📦 Try it
 
-Clone this repository alongside your application and add
-`org.replikativ/spindel-streams {:local/root "../spindel-streams"}` to
-`:deps`, or pin a commit with `:git/url` and `:git/sha`. From this checkout
-start a JVM REPL with `clojure -M`.
+Add [Spindel Streams from Clojars](https://clojars.org/org.replikativ/spindel-streams)
+to `deps.edn`, or use `org.replikativ/spindel-streams {:local/root "../spindel-streams"}`
+for a sibling checkout. To try the example here, start a JVM REPL with
+`clojure -M` in this repository.
 
 ```clojure
 (require '[konserve.memory :as mem]
